@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"
+    />
+    <title>Summer on the Wind</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="moth" viewBox="0 0 48 32">
+        <path
+          fill="currentColor"
+          d="M23 14Q17 5 1 3Q3 19 16 19Q8 20 11 29Q20 29 23 20Q24 31 25 20Q28 29 37 29Q40 20 32 19Q45 19 47 3Q31 5 25 14Z"
+        />
+        <path
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          d="M24 17Q24 6 18 3M24 17Q24 6 30 3"
+        />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7" /></symbol>
+    </svg>
+    <main id="stage">
+      <canvas
+        aria-label="Summer on the Wind. Follow your sister and the bear to the right. Walk with A and D or the arrow keys. Tap Space to jump or hold to bounce."
+      ></canvas>
+      <section id="title">
+        <div class="crest">
+          <span></span><svg><use href="#moth" /></svg><span></span>
+        </div>
+        <h1>Summer<br /><i>on the Wind</i></h1>
+        <button id="start" class="primary" disabled>
+          <span>Loading…</span><svg><use href="#arrow" /></svg>
+        </button>
+      </section>
+      <div id="hud" hidden>
+        <div id="place">
+          <span id="location"></span>
+          <div id="lights" aria-live="polite"></div>
+        </div>
+        <button id="pause" class="round" aria-label="Pause">
+          <svg viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14M16 5v14" /></svg>
+        </button>
+      </div>
+      <div id="hint" role="status"></div>
+      <div id="touch" hidden>
+        <button data-action="left" aria-label="Walk left">
+          <svg style="transform: rotate(180deg)"><use href="#arrow" /></svg>
+        </button>
+        <button data-action="right" aria-label="Walk right">
+          <svg><use href="#arrow" /></svg>
+        </button>
+        <button data-action="jump" aria-label="Jump or hold to bounce">
+          <svg viewBox="0 0 32 32">
+            <path d="M3 16C4 0 28 0 29 16Q24 12 20 16Q16 12 12 16Q8 12 3 16ZM16 15v10q-1 6-6 1M16 5V3" />
+          </svg>
+        </button>
+      </div>
+      <section id="menu" hidden>
+        <svg class="mark"><use href="#moth" /></svg>
+        <h2 id="heading">Taking a break</h2>
+        <p id="summary"></p>
+        <p id="help">
+          Walk with ← → or A D<br />Tap Space to jump<br />Hold Space for higher umbrella bounces
+        </p>
+        <button class="primary" id="resume">Resume</button>
+        <button id="reset">Back to the cottage</button>
+      </section>
+      <button class="round" id="sound" aria-label="Mute sound" aria-pressed="true">
+        <svg viewBox="0 0 24 24">
+          <path d="M4 9h4l5-5v16l-5-5H4z" />
+          <path id="waves" d="M16 9q3 3 0 6M19 6q6 6 0 12" />
+        </svg>
+      </button>
+    </main>
+    <audio id="score" src="summer.mp3" loop preload="auto"></audio>
+    <script src="game.js"></script>
+  </body>
+</html>
