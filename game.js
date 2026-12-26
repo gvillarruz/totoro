@@ -1,146 +1,3 @@
-'use strict';
-const $ = (id) => document.getElementById(id);
-const canvas = document.querySelector('canvas');
-const g = canvas.getContext('2d', { alpha: false });
-const clamp = (n, lo, hi) => Math.max(lo, Math.min(n, hi));
-const smooth = (n) => ((n = clamp(n, 0, 1)), n * n * (3 - 2 * n));
-const approach = (a, b, d) => a + clamp(b - a, -d, d);
-const { sin, cos, PI, abs } = Math;
-const art = {};
-const touch = matchMedia('(pointer:coarse),(max-width:760px)').matches;
-const rooms = [
-  // name, atlas, vertical slice, floor, character scale, moth heights
-  ['The Tatami Room', 'rooms', 0, 708, 1.52, [95, 255, 375]],
-  ['Sunflower Cottage', 'home', null, 712, 1, [175, 300, 450]],
-  ['The Rice Fields', 'path', 0, 746, 1.04, [140, 335, 448]],
-  ['Cedar Falls', 'path', 1, 726, 1.08, [227, 397, 160]],
-  ['Lantern Lake', 'stop', null, 706, 1, [170, 360, 448]],
-  ['The Night Bus', 'rooms', 1, 737, 1.65, [158, 335, 448]],
-  ['The Sky Garden', 'cloud', null, 710, 1, [210, 370, 454]],
-].map(([name, image, slice, floor, size, heights], id) => ({
-  id,
-  name,
-  image,
-  slice,
-  floor,
-  size,
-  width: slice === null ? 1876 : 2400,
-  lights: heights.map((z, i) => ({ x: [0.25, 0.52, 0.8][i] + (id === 1 ? 0.09 : 0), z, taken: false })),
-}));
-let room = rooms[1],
-  mode = 'title',
-  time = 0,
-  age = 0,
-  cam = 0,
-  viewW,
-  viewH,
-  topY,
-  scale;
-let transition = null,
-  arrival = -1,
-  flight = -1,
-  waiting = 0,
-  returning = false,
-  ready = false;
-const actor = () => ({ x: 0, v: 0, z: 0, vz: 0, dir: 1, cycle: 0, land: 0 });
-const player = actor(),
-  sister = actor(),
-  spirit = actor();
-const keys = new Set(),
-  pointers = new Map(),
-  sparks = [];
-let jumpBuffer = 0,
-  hold = 0,
-  combo = 0,
-  spiritDelay = 0;
-const down = (key) =>
-  keys.has(key) || (pointers.size > 0 && Array.from(pointers.values()).includes(key));
-const collected = () => rooms.reduce((n, r) => n + r.lights.filter((l) => l.taken).length, 0);
-
-function resize() {
-  const dpr = Math.min(devicePixelRatio, 2, 2500 / canvas.clientWidth);
-  canvas.width = Math.round(canvas.clientWidth * dpr);
-  canvas.height = Math.round(canvas.clientHeight * dpr);
-  layout(true);
-}
-function layout(snap = false) {
-  const aspect = canvas.width / canvas.height;
-  const aim = mode === 'title' ? 800 : room.id === 4 ? 765 : room.size > 1.3 ? 775 : 685;
-  viewH = Math.min(800, aim + Math.max(0, aspect - 1.8) * 180);
-  viewW = viewH * aspect;
-  topY = 800 - viewH;
-  scale = canvas.height / viewH;
-  let focus = player.x + (viewW < 720 ? viewW * 0.17 : 100) * (returning ? -1 : 1);
-  if (mode === 'title') focus = aspect > 1.25 ? room.width * 0.48 : player.x + viewW * 0.24;
-  if (room.id === 4 && arrival >= 0 && viewW > 965 && !returning)
-    focus = Math.max(focus, room.width * 0.58);
-  const target = clamp(focus - viewW * 0.5, 0, room.width - viewW);
-  cam = snap ? target : cam + (target - cam) * (1 - Math.exp(-dt * 6));
-}
-function hud() {
-  $('location').textContent = room.name;
-  $('lights').innerHTML = room.lights
-    .map((l) => '<svg class="' + (l.taken ? 'lit' : '') + '"><use href="#moth"/></svg>')
-    .join('');
-  $('lights').setAttribute('aria-label', collected() + ' of 21 moths');
-}
-function enter(id, dir = 1) {
-  room = rooms[id];
-  age = waiting = 0;
-  arrival = flight = -1;
-  returning = dir < 0;
-  sparks.length = combo = hold = jumpBuffer = spiritDelay = 0;
-  let x = dir === 1 ? 78 : room.width - 78;
-  if (id === 1 && dir === 1) x = room.width * 0.292;
-  if (id === 4 && dir === -1) {
-    arrival = 6;
-    x = room.width * 0.79;
-  }
-  const gap = clamp(viewW * 0.145, 76, 148);
-  for (const [a, i] of [
-    [player, 0],
-    [sister, 1],
-    [spirit, 2],
-  ]) {
-    Object.assign(a, actor(), {
-      x: x + dir * (i === 2 ? gap + Math.min(245, viewW * 0.24) : gap * i),
-      dir,
-    });
-  }
-  hud();
-  layout(true);
-  setRain();
-}
-function travel(id, dir) {
-  if (!transition) transition = { id, dir, t: 0 };
-}
-function hint() {
-  if (mode !== 'play' || transition || flight >= 0) return '';
-  const x = player.x / room.width;
-  if (room.id === 4) {
-    if (arrival < 0)
-      return x < 0.27
-        ? 'Follow the lanterns to the bus stop'
-        : 'Bounce under the rain to call the night bus';
-    if (arrival < 3.6) return 'Here comes the night bus…';
-    return 'Walk right to board the night bus  →';
-  }
-  if (room.id === 1 && age < 6 && x < 0.53 && x >= 0.28)
-    return touch
-      ? '←   Cottage     ·     Follow your sister   →'
-      : '←  Cottage      ·      Walk  A / D      ·      Jump  Space      ·      Follow your sister  →';
-  if (room.id === 0 && x < 0.25) return 'The garden is to the right  →';
-  if (room.id === 6 && x > 0.75) return 'Walk to the observatory  →';
-  if (room.id === 5 && age < 6) return 'Next stop, the Sky Garden  →';
-  if (room.id === 1 && x < 0.28) return 'Walk left to explore the cottage  ←';
-  if ((room.id === 2 && age < 5) || (room.id === 1 && age < 11))
-    return touch
-      ? 'Hold the umbrella to bounce higher'
-      : 'Hold Space to bounce higher and catch golden moths';
-  return '';
-}
-
-// Web Audio carries the weather and small physical sounds. The score is local.
 const music = $('score');
 let ac,
   master,
@@ -174,8 +31,7 @@ function audioStart() {
   setRain();
 }
 function setRain() {
-  if (rain)
-    rain.gain.setTargetAtTime(room.id === 4 ? 0.042 : room.id === 3 ? 0.009 : 0, ac.currentTime, 0.4);
+  if (rain) rain.gain.setTargetAtTime(storm * 0.039, ac.currentTime, 0.4);
 }
 function fx(type) {
   if (!ac || muted) return;
@@ -191,7 +47,7 @@ function fx(type) {
   } else {
     src.buffer = noise;
     filter.type = 'bandpass';
-    filter.frequency.value = room.id === 4 ? 1800 : step ? 270 : 590;
+    filter.frequency.value = storm > 0.25 ? 1800 : step ? 270 : 590;
   }
   const len = chime ? 1.4 : step ? 0.11 : 0.32;
   gain.gain.value = chime ? 0.038 : step ? 0.054 : 0.102;
@@ -200,55 +56,508 @@ function fx(type) {
   src.start(t);
   src.stop(t + len);
 }
+const canvas = document.querySelector('canvas');
+const mobile = matchMedia('(pointer:coarse),(max-width:760px)').matches;
+let renderer,
+  mode = 'title',
+  time = 0,
+  elapsed = 0,
+  storm = 0,
+  camYaw = 0,
+  pitch = 0.2,
+  dist = 4.1,
+  currentDist = 4.1,
+  quality = 1;
+let rainFX,
+  petals,
+  spray,
+  landingTime = -2,
+  held = false,
+  press = 0,
+  combo = 0,
+  drag = null,
+  stickId = null,
+  stickX = 0,
+  stickY = 0;
+const keys = new Set(),
+  moths = [],
+  people = [];
+let player, friend, bear;
+const turn = (a, b) => Math.atan2(sin(b - a), cos(b - a));
+function character(model, x, z, yaw) {
+  const actor = {
+    ...model,
+    x,
+    z,
+    y: floorAt(x, z),
+    yaw,
+    speed: 0,
+    phase: 0,
+    jump: 0,
+    vy: 0,
+    landed: false,
+  };
+  const geo = new T.PlaneGeometry(1, 1, 6, 6);
+  geo.rotateX(-PI / 2);
+  const sh = new T.MeshBasicMaterial({
+    map: contactMap(),
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+  });
+  actor.contact = new T.Mesh(geo, sh);
+  actor.contact.frustumCulled = false;
+  scene.add(actor.contact);
+  people.push(actor);
+  return actor;
+}
+let shadowTexture;
+function contactMap() {
+  if (shadowTexture) return shadowTexture;
+  const c = document.createElement('canvas');
+  c.width = c.height = 96;
+  const ctx = c.getContext('2d'),
+    g = ctx.createRadialGradient(48, 48, 3, 48, 48, 48);
+  g.addColorStop(0, '#190f24d9');
+  g.addColorStop(0.6, '#261b3399');
+  g.addColorStop(1, '#2c253500');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 96, 96);
+  return (shadowTexture = texture(c));
+}
+function feet(a) {
+  const m = a.contact;
+  m.visible = a.root.visible;
+  m.material.opacity = 0.73 / (1 + a.jump * 0.73);
+  const pts = m.geometry.attributes.position,
+    size = a.giant ? 3.68 : a.older ? 1.04 : 0.88;
+  for (let j = 0; j < pts.count; j++) {
+    const x = a.x + ((j % 7) / 6 - 0.5) * size,
+      z = a.z + (Math.floor(j / 7) / 6 - 0.5) * size * 0.78;
+    pts.setXYZ(j, x, height(x, z) + 0.034, z);
+  }
+  pts.needsUpdate = true;
+}
+function resetFriends() {
+  for (const a of [friend, bear]) {
+    a.x = player.x + (a === bear ? 2.4 : -1.6);
+    a.z = player.z + (atSummit ? 2 : -2);
+    a.speed = a.jump = a.vy = 0;
+    a.y = height(a.x, a.z);
+  }
+}
+function height(x, z) {
+  return atSummit ? skyY : floorAt(x, z);
+}
+function home() {
+  Object.assign(player, { x: 0, z: 10, y: 0, yaw: PI, jump: 0, vy: 0, speed: 0 });
+  camYaw = 0;
+  pitch = 0.2;
+  currentDist = dist = 4.1;
+  elapsed = 0;
+  vehicleState = 'away';
+  atSummit = false;
+  bus.root.visible = false;
+  callTime = flightTime = 0;
+  resetFriends();
+}
+function blocked(x, z, y, r) {
+  if (atSummit && hypot(x - islandX, z - islandZ) > 16.2) return true;
+  if (!atSummit && hypot(x, z) > 109) return true;
+  if (vehicleState === 'docked') {
+    const v = bus.root.position;
+    if (abs(x - v.x) < 3.55 && abs(z - v.z) < 1.94 && abs(x - v.x) > 0.76) return true;
+  }
+  for (const b of solid) {
+    if (y >= b.high || y + 1.2 < b.base) continue;
+    if (abs(x - b.x) < b.w + r && abs(z - b.z) < b.d + r) return true;
+  }
+  return false;
+}
+function move(a, dx, dz, r) {
+  if (!blocked(a.x + dx, a.z, a.y, r)) a.x += dx;
+  if (!blocked(a.x, a.z + dz, a.y, r)) a.z += dz;
+}
+function tick(d) {
+  elapsed += d;
+  const p = player;
+  if (vehicleState === 'flying') {
+    animateBus(d);
+    return;
+  }
+  const axisX =
+    Number(keys.has('KeyD') || keys.has('ArrowRight')) -
+    Number(keys.has('KeyA') || keys.has('ArrowLeft')) +
+    stickX;
+  const axisZ =
+    Number(keys.has('KeyS') || keys.has('ArrowDown')) -
+    Number(keys.has('KeyW') || keys.has('ArrowUp')) +
+    stickY;
+  const amount = hypot(axisX, axisZ);
+  const dx = axisX * cos(camYaw) + axisZ * sin(camYaw),
+    dz = axisZ * cos(camYaw) - axisX * sin(camYaw);
+  const velocity = 3.84 * min(1, amount) * (p.y < -0.11 ? 0.72 : 1);
+  p.speed = blend(p.speed, velocity, 1 - Math.exp(-18 * d));
+  if (amount > 0.08) p.yaw += turn(p.yaw, Math.atan2(dx, dz)) * min(1, d * 19);
+  const phase = p.phase;
+  p.phase += p.speed * d * 3.27;
+  move(
+    p,
+    (amount > 0.08 ? dx / amount : sin(p.yaw)) * p.speed * d,
+    (amount > 0.08 ? dz / amount : cos(p.yaw)) * p.speed * d,
+    0.217,
+  );
+  if (!p.jump && Math.floor(phase / PI) !== Math.floor(p.phase / PI)) fx('step');
+  p.landed = false;
+  const inside = !atSummit && abs(p.x + 7) < 5.6 && abs(p.z + 7) < 4.05;
+  if ((press > 0 || held) && !p.jump) {
+    combo = press > 0 ? 0 : min(2, combo + 1);
+    press = 0;
+    p.vy = [5.3, 6.95, 8.6][combo];
+    fx('lift');
+    if (!bear.jump) bear.vy = 3.42;
+  }
+  press = max(0, press - d);
+  p.vy -= (held && p.vy < 0 ? 8.92 : 14.8) * d;
+  p.jump += p.vy * d;
+  if (inside && p.jump > 0.96) {
+    p.jump = 0.96;
+    p.vy = 0;
+  }
+  if (p.jump <= 0) {
+    p.landed = p.vy < -1;
+    if (p.landed) {
+      fx('splash');
+      splashAt(p);
+    }
+    p.vy = p.jump = 0;
+  }
+  p.y = height(p.x, p.z) + p.jump;
+  if (
+    vehicleState === 'docked' &&
+    abs(p.x - bus.root.position.x) < 0.9 &&
+    abs(p.z - bus.root.position.z) < 1.77
+  )
+    p.y += 0.247;
+  walkFriends(d);
+  animateBus(d);
+  for (const m of moths)
+    if (!m.taken && hypot(m.x - p.x, m.z - p.z) < 1.04 && abs(m.y - p.y - 0.83) < (p.jump ? 0.99 : 0.68)) {
+      m.taken = true;
+      m.root.visible = false;
+      fx('bell');
+      count();
+    }
+}
+function walkFriends(d) {
+  for (const a of [friend, bear]) {
+    const giant = a === bear,
+      p = player;
+    const guide = !atSummit && p.z > -16 && p.z <= 13 && p.x > -2.1 && p.x < 17;
+    let x, z;
+    if (guide) {
+      const tx = p.z > 3 ? 0 : p.z > -6 ? 5 : 14;
+      x = blend(p.x, tx, 0.39) + (giant ? 2.15 : -1.18);
+      z = p.z - (giant ? 3.82 : 2.16);
+      if (p.z < -10) {
+        x = giant ? 8 : 12;
+        z = -12.5;
+      }
+    } else {
+      const range = giant ? 4.65 : 2.81;
+      x = p.x + sin(p.yaw + (giant ? 1.35 : -1.03)) * range;
+      z = p.z + cos(p.yaw + (giant ? 1.15 : -1.03)) * range;
+    }
+    const dist = hypot(x - a.x, z - a.z);
+    const v = min(4.89, max(0, dist - 0.25) * 2.97);
+    a.speed = blend(a.speed, v, 1 - Math.exp(-7 * d));
+    let dir = dist > 0.34 ? Math.atan2(x - a.x, z - a.z) : Math.atan2(p.x - a.x, p.z - a.z);
+    a.yaw += turn(a.yaw, dir) * min(1, d * 6);
+    const r = giant ? 0.74 : 0.22,
+      step = a.speed * d;
+    if (dist > 0.25) {
+      for (let k of [0, 1, -1, 1.6, -1.6]) {
+        if (!blocked(a.x + sin(dir + k) * step, a.z + cos(dir + k) * step, a.y, r)) {
+          move(a, sin(dir + k) * step, cos(dir + k) * step, r);
+          break;
+        }
+      }
+    }
+    if (hypot(p.x - a.x, p.z - a.z) > 14 && !blocked(x, z, height(x, z), r)) {
+      a.x = x;
+      a.z = z;
+    }
+    a.phase += step * (giant ? 1.65 : 2.87);
+    a.vy -= 14.6 * d;
+    a.jump = max(0, a.jump + a.vy * d);
+    if (!a.jump) a.vy = 0;
+    a.y = height(a.x, a.z) + a.jump;
+  }
+}
+function count() {
+  const n = moths.filter((m) => m.taken).length;
+  $('lights').innerHTML = '<svg><use href="#moth"/></svg>' + n + ' / ' + moths.length;
+  $('summary').textContent = n + ' of ' + moths.length + ' golden moths found';
+}
+function populate() {
+  const coords = [
+    [-7, -5],
+    [-10, -9],
+    [0.1, 1.7, 2.75],
+    [4, -6],
+    [15, -14, 3.3],
+    [7, -25],
+    [0, -46, 3.3],
+    [-8, -70],
+    [-10, -59],
+    [-47, -48],
+    [-34, -14],
+    [-29, 12, 2.6],
+    [-51, 15],
+    [-1, 29],
+    [17, 22],
+    [41, 26],
+    [70, -10],
+    [38, -55],
+    [55, 32],
+    [65, 30, 3.4],
+    [72, 38],
+  ];
+  for (let [x, z, alt = 1.12] of coords) {
+    const y = (hypot(x - islandX, z - islandZ) < 14 ? skyY : floorAt(x, z)) + alt;
+    const root = group(scene, x, y, z),
+      wings = [];
+    for (let k of [-1, 1]) {
+      const w = group(root);
+      wings.push(w);
+      ball(w, glow, k * 0.13, 0.086, 0, 0.102, 0.196, 0.031).rotation.z = k * -0.7;
+      ball(w, glow, k * 0.086, -0.056, 0, 0.086, 0.076, 0.027);
+    }
+    moths.push({ root, wings, x, z, y, taken: false });
+  }
+  count();
+  const drops = [],
+    dust = [];
+  const burstGeo = new T.BufferGeometry();
+  burstGeo.setAttribute('position', new T.Float32BufferAttribute(new Float32Array(3 * 40), 3));
+  spray = new T.Points(burstGeo, new T.PointsMaterial({ size: 0.057, transparent: true }));
+  spray.frustumCulled = false;
+  scene.add(spray);
+  for (let i = 0; i < 900; i++) {
+    const x = range(-10, 10),
+      y = range(0, 12),
+      z = range(-10, 10);
+    drops.push(x, y, z, x + 0.046, y - 0.31, z);
+    dust.push(range(-20, 20), range(-3, 12), range(-20, 20));
+  }
+  const rainGeo = new T.BufferGeometry();
+  rainGeo.setAttribute('position', new T.Float32BufferAttribute(drops, 3));
+  rainFX = new T.LineSegments(
+    rainGeo,
+    new T.LineBasicMaterial({ transparent: true, opacity: 0.45, color: 0xb6eaff }),
+  );
+  scene.add(rainFX);
+  const dustGeo = new T.BufferGeometry();
+  dustGeo.setAttribute('position', new T.Float32BufferAttribute(dust, 3));
+  petals = new T.Points(
+    dustGeo,
+    new T.PointsMaterial({ size: 0.044, color: 0xfffeba, transparent: true, opacity: 0.86 }),
+  );
+  scene.add(petals);
+}
+function splashAt(p) {
+  landingTime = time;
+  spray.position.set(p.x, height(p.x, p.z) + 0.02, p.z);
+  spray.material.color.set(storm > 0.25 || p.y < -0.03 ? 0xb5f4ff : 0xffedaf);
+}
+function climate() {
+  const age = time - landingTime;
+  spray.visible = age < 0.49;
+  if (spray.visible) {
+    const v = spray.geometry.attributes.position;
+    for (let i = 0; i < v.count; i++) {
+      const r = age * (1.26 + (i % 7) * 0.28);
+      v.setXYZ(i, cos(i * 2.4) * r, age * (1.53 + (i % 5) * 0.41) - 6.48 * age * age, sin(i * 2.4) * r);
+    }
+    spray.material.opacity = 1 - age * 2;
+    v.needsUpdate = true;
+  }
+
+  const p = player;
+  storm = atSummit ? 0 : (1 - smooth((hypot(p.x - 20, p.z + 17) - 6) / 14)) * (1 - smooth((p.y - 3) / 13));
+  rainFX.visible = storm > 0.01;
+  rainFX.material.opacity = storm * 0.56;
+  rainFX.position.set(p.x, p.y - ((time * 12) % 4), p.z);
+  petals.position.set(p.x + sin(time) * 2, p.y + cos(time * 0.7), p.z);
+  sky.material.color.setRGB(1 - storm * 0.84, 1 - storm * 0.69, 1 - storm * 0.43);
+  scene.fog.color.setRGB(0.44 - storm * 0.29, 0.77 - storm * 0.49, 0.88 - storm * 0.48);
+  sun.intensity = 1.86 - storm * 1.31;
+  skyLight.intensity = 1.65 - storm * 0.79;
+  sun.target.position.set(p.x, p.y, p.z);
+  sun.position.copy(sun.target.position).add(V(24, 43, 22));
+  if (rain && abs(rain.gain.value - storm * 0.039) > 0.001) setRain();
+}
+function cameraFollow(d) {
+  const p = player;
+  if (mode === 'title') {
+    const portrait = camera.aspect < 1;
+    camera.position.set(portrait ? -1 : -0.84, portrait ? 1.98 : 1.69, portrait ? 16.6 : 14.2);
+    camera.lookAt(portrait ? 0.38 : 0.63, portrait ? 1.61 : 1.24, 9.25);
+  } else if (vehicleState === 'flying') {
+    const pos = bus.root.position,
+      a = camYaw + flightTime * 0.28;
+    camera.position.set(pos.x + sin(a) * 14, pos.y + 8.22 + sin(pitch) * 5, pos.z + cos(a) * 14);
+    camera.lookAt(pos.x, pos.y + 4.93, pos.z);
+  } else {
+    const anchor = V(p.x, p.y + 1.04, p.z);
+    const delta = V(sin(camYaw) * cos(pitch), sin(pitch), cos(camYaw) * cos(pitch));
+    let limit = dist;
+    for (let s = 0.24; s <= dist; s += 0.103) {
+      const x = p.x + delta.x * s,
+        y = anchor.y + delta.y * s,
+        z = p.z + delta.z * s;
+      if (
+        (vehicleState === 'docked' &&
+          abs(x - bus.root.position.x) < 3.7 &&
+          abs(z - bus.root.position.z) < 1.87 &&
+          abs(p.z - bus.root.position.z) > 2) ||
+        y < height(x, z) + 0.16 ||
+        blocked(x, z, y, 0.129) ||
+        (!atSummit && abs(x + 7) < 5.75 && abs(z + 7) < 4.5 && y > 2.78 && y < 6.8)
+      ) {
+        limit = max(0.39, s - 0.16);
+        break;
+      }
+    }
+    currentDist = min(limit, blend(currentDist, limit, 1 - Math.exp(-d * 7)));
+    camera.position.copy(anchor).addScaledVector(delta, currentDist);
+    camera.lookAt(anchor);
+  }
+  sky.position.copy(camera.position);
+}
+function labels() {
+  const { x, z } = player;
+  let location = 'Windflower Valley',
+    hint = '';
+  const near = hypot(x - 16, z + 15) < 7;
+  if (atSummit) location = 'Sky Garden';
+  else if (near || lake(x, z) < 26) location = 'Lantern Lake';
+  else if (hypot(x + 54, z - river(-57)) < 11) location = 'Cedar Falls';
+  else if (z < -53) location = 'Cedar Shrine';
+  else if (abs(z - river(x)) < 8) location = 'Vermilion Bridge';
+  else if (x < -18 && abs(z) < 20) location = 'The Rice Fields';
+  else if (abs(x + 7) < 5.45 && abs(z + 7) < 3.76) location = 'The Tatami Room';
+  else if (hypot(x + 6, z) < 16) location = 'Sunflower Cottage';
+  if (vehicleState === 'flying') {
+    location = 'The Night Bus';
+    hint = atSummit ? 'Returning to Lantern Lake' : 'Flying to the Sky Garden';
+  } else if (atSummit) hint = 'Walk into the moth bus to fly back';
+  else if (near)
+    hint =
+      vehicleState === 'away'
+        ? 'Jump in the rain to call the moth bus'
+        : vehicleState === 'landing'
+          ? 'The moth bus is landing…'
+          : 'Walk through the middle doorway to fly';
+  else if (elapsed < 7)
+    hint = mobile
+      ? 'Move with the stick  ·  Drag to look  ·  Hold to bounce'
+      : 'WASD   Walk     ·     Drag   Look around     ·     Space   Jump or hold to bounce';
+  else if (elapsed < 15) hint = 'Follow your sister past the cottage to Lantern Lake';
+  if ($('location').textContent !== location) $('location').textContent = location;
+  if (mode !== 'play') hint = '';
+  if ($('hint').textContent !== hint) $('hint').textContent = hint;
+}
+function paint(d) {
+  cameraFollow(d);
+  climate();
+  labels();
+  water.value = time;
+  breeze.value = time;
+  const flying = vehicleState === 'flying';
+  for (const a of people) {
+    const p = a.root.position.set(a.x, a.y, a.z);
+    a.root.rotation.y = a.yaw;
+    const dir = camera.position.clone().sub(V(player.x, player.y + 0.86, player.z));
+    const along =
+      p
+        .clone()
+        .sub(V(player.x, player.y, player.z))
+        .dot(dir) / dir.lengthSq();
+    const occludes =
+      along > 0 &&
+      along < 1.32 &&
+      p.distanceTo(V(player.x, player.y, player.z).addScaledVector(dir, along)) < (a.giant ? 1.79 : 0.48);
+    a.root.visible =
+      !flying &&
+      (a === player
+        ? currentDist > 0.47
+        : !occludes && !(a.giant && !atSummit && abs(a.x + 7) < 5.8 && abs(a.z + 7) < 4.5));
+    feet(a);
+    poseActor(
+      a,
+      time,
+      clamp(a.speed / 3.32),
+      a.phase,
+      smooth(a.jump * 3),
+      a === player && (a.jump > 0.01 || storm > 0.48),
+    );
+  }
+  for (const m of moths) {
+    m.root.visible = !m.taken && hypot(player.x - m.x, player.z - m.z) < 34;
+    if (!m.root.visible) continue;
+    m.root.position.y = m.y + 0.14 * sin(time * 2.1 + m.x);
+    m.root.rotation.y = camYaw + sin(time + m.z) * 0.45;
+    m.wings[0].rotation.y = 0.95 * sin(time * 10);
+    m.wings[1].rotation.y = -m.wings[0].rotation.y;
+  }
+  renderer.render(scene, camera);
+}
+function resize() {
+  const w = innerWidth,
+    h = innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(min(devicePixelRatio, 1.65, 2000 / w) * quality);
+  renderer.setSize(w, h, false);
+}
 function clearInput() {
   keys.clear();
-  pointers.clear();
-  jumpBuffer = hold = 0;
+  held = false;
+  press = 0;
+  drag = stickId = null;
+  stickX = stickY = 0;
+  $('stick').firstElementChild.style.transform = '';
 }
 function play() {
-  if (!ready) return;
-  if (mode === 'end') enter(1);
+  if (!window.done) return;
   mode = 'play';
   $('title').hidden = $('menu').hidden = true;
   $('hud').hidden = $('touch').hidden = false;
   document.activeElement.blur();
   audioStart();
-  layout(true);
 }
-function pause(end = false) {
+function pause() {
   if (mode !== 'play') return;
-  mode = end ? 'end' : 'pause';
   clearInput();
+  mode = 'paused';
   music.pause();
   ac?.suspend();
-  $('hud').hidden = $('touch').hidden = true;
   $('menu').hidden = false;
-  $('heading').textContent = end ? 'Above the clouds' : 'Taking a break';
-  $('summary').textContent = collected() + ' of 21 golden moths found';
-  $('resume').textContent = end ? 'Walk home' : 'Resume';
-  $('reset').textContent = end ? 'Explore the garden' : 'Back to the cottage';
-  $('help').textContent = end
-    ? 'You made it to the Sky Garden together.'
-    : touch
-      ? 'Use the arrows to walk. Tap the umbrella to jump or hold it to bounce.'
-      : 'Walk with ← → or A D. Tap Space to jump or hold it to bounce higher.';
+  $('hud').hidden = $('touch').hidden = true;
+  $('hint').textContent = '';
 }
-$('resume').onclick = play;
 $('start').onclick = play;
+$('resume').onclick = play;
 $('reset').onclick = () => {
-  if (mode === 'end') {
-    mode = 'pause';
-    enter(6, -1);
-    player.x = room.width - 220;
-  } else {
-    transition = null;
-    enter(1);
-  }
+  home();
   play();
 };
-$('pause').onclick = () => pause();
+$('pause').onclick = pause;
 $('sound').onclick = () => {
   muted = !muted;
+  $('sound').blur();
   $('waves').setAttribute('d', muted ? 'M16 9l6 6m0-6-6 6' : 'M16 9q3 3 0 6M19 6q6 6 0 12');
   $('sound').setAttribute('aria-pressed', !muted);
   $('sound').setAttribute('aria-label', muted ? 'Enable sound' : 'Mute sound');
@@ -256,516 +565,126 @@ $('sound').onclick = () => {
     music.pause();
     ac?.suspend();
   } else audioStart();
-  $('sound').blur();
-};
-const bindings = {
-  ArrowLeft: 'left',
-  KeyA: 'left',
-  ArrowRight: 'right',
-  KeyD: 'right',
-  Space: 'jump',
-  ArrowUp: 'jump',
-  KeyW: 'jump',
 };
 onkeydown = (e) => {
-  if (
-    e.metaKey ||
-    e.ctrlKey ||
-    e.altKey ||
-    (e.target.tagName === 'BUTTON' && ['Enter', 'Space'].includes(e.code))
-  )
-    return;
-  if (e.code === 'Escape' && !e.repeat) {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if (e.code === 'Escape') {
     if (mode === 'play') pause();
-    else if (mode === 'pause') play();
+    else if (mode === 'paused') play();
     return;
   }
-  const action = bindings[e.code];
-  if (!action && e.code !== 'Enter') return;
+  if (e.target.tagName === 'BUTTON' && ['Space', 'Enter'].includes(e.code)) return;
+  if (!/^(Key[WASD]|Arrow(Up|Down|Right|Left)|Enter|Space)$/.test(e.code)) return;
   e.preventDefault();
-  if (e.repeat) return;
-  if (mode === 'title' || mode === 'pause') {
+  if (mode !== 'play') {
     play();
-    if (action === 'jump') return;
+    return;
   }
-  if (mode !== 'play' || !action) return;
-  if (action === 'jump' && !down('jump')) jumpBuffer = 0.14;
-  keys.add(action);
+  keys.add(e.code);
+  if (e.code === 'Space') {
+    held = true;
+    press = 0.18;
+  }
 };
-onkeyup = (e) => keys.delete(bindings[e.code]);
-onblur = () => pause();
+onkeyup = (e) => {
+  keys.delete(e.code);
+  if (e.code === 'Space') held = false;
+};
+onblur = pause;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) pause();
 });
-for (const el of document.querySelectorAll('[data-action]')) {
-  el.onpointerdown = (e) => {
-    e.preventDefault();
-    el.setPointerCapture(e.pointerId);
-    if (el.dataset.action === 'jump') jumpBuffer = 0.14;
-    pointers.set(e.pointerId, el.dataset.action);
-  };
-  el.onlostpointercapture = el.onpointerup = el.onpointercancel = (e) => pointers.delete(e.pointerId);
-}
-
-function scatter(x, y, count, color, speed = 220) {
-  for (let i = 0; i < count; i++) {
-    const a = Math.random() * PI,
-      v = (0.25 + Math.random()) * speed;
-    sparks.push({
-      x,
-      y,
-      vx: cos(a) * v,
-      vy: -sin(a) * v,
-      t: 0,
-      life: 0.3 + Math.random() * 0.38,
-      color,
-    });
-  }
-}
-function step(a, v, d) {
-  const old = Math.floor(a.cycle / 2);
-  a.v = v;
-  a.x += v * d;
-  if (abs(v) > 4) {
-    a.dir = Math.sign(v);
-    a.cycle += (abs(v) * d) / (a === spirit ? 55 : 32);
-  }
-  if (a === player && a.z === 0 && old !== Math.floor(a.cycle / 2)) {
-    fx('step');
-    if (room.id === 4) scatter(a.x, room.floor, 5, '#a4eaff', 112);
-  }
-  a.land = Math.max(0, a.land - d);
-}
-function gravity(a, d, force) {
-  if (!a.z && !a.vz) return false;
-  a.vz -= force * d;
-  a.z += a.vz * d;
-  if (a.z > 0) return false;
-  a.z = a.vz = 0;
-  a.land = 0.16;
-  return true;
-}
-function moveFriends(d) {
-  const dir = returning ? -1 : 1;
-  const gap = clamp(viewW * 0.145, 85, 175) * Math.min(room.size, 1.2);
-  const padding = Math.min(220 * room.size, 265);
-  for (const a of [sister, spirit]) {
-    const large = a === spirit;
-    let target = player.x + dir * (gap + (large ? padding + 42 : 0));
-    if (room.id === 4 && arrival < 3.6 && !returning) target = Math.min(target, large ? 965 : 695);
-    if (viewW < 720) target = player.x + dir * (large ? viewW * 0.45 : gap);
-    if (large) target = clamp(target, padding, room.width - padding);
-    else target = clamp(target, 56, room.width - 56);
-    const dist = target - a.x,
-      limit = abs(dist) > 350 ? 355 : 245;
-    const speed = clamp(dist * 4, -limit, limit);
-    step(a, approach(a.v, speed, 1200 * d), d);
-    if (abs(a.v) < 5) a.dir = abs(player.x - a.x) > gap * 0.8 ? Math.sign(player.x - a.x) : dir;
-  }
-  if (spiritDelay > 0) {
-    spiritDelay -= d;
-    if (spiritDelay <= 0 && spirit.z === 0) spirit.vz = 480;
-  }
-  if (gravity(spirit, d, 1730)) {
-    scatter(spirit.x, room.floor - 18, 18, room.id === 4 ? '#b9efff' : '#c5efd3', 140);
-    fx('land');
-  }
-}
-function tick(d) {
-  time += d;
-  age += d;
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    const s = sparks[i];
-    s.x += s.vx * d;
-    s.y += s.vy * d;
-    s.vy += 590 * d;
-    s.t += d;
-    if (s.t > s.life) sparks.splice(i, 1);
-  }
-  if (transition) {
-    const tr = transition;
-    tr.t += d;
-    if (!tr.entered && tr.t >= 0.32) {
-      enter(tr.id, tr.dir);
-      tr.entered = true;
-    }
-    if (tr.t >= 0.64) transition = null;
-    return;
-  }
-  if (flight >= 0) {
-    flight += d;
-    if (flight > 2.7) travel(5, 1);
-    return;
-  }
-  const p = player;
-  const input = Number(down('right')) - Number(down('left'));
-  if (input) returning = input < 0;
-  step(p, approach(p.v, input * 211, d * (p.z ? 1050 : 1560)), d);
-  p.x = clamp(p.x, 36, room.width - 36);
-  hold = down('jump') ? hold + d : 0;
-  if (!p.z && (jumpBuffer > 0 || hold > 0.16)) {
-    combo = hold > 0.16 ? Math.min(combo + 1, 2) : 0;
-    p.vz = [624, 783, 921][combo];
-    jumpBuffer = 0;
-    spiritDelay = 0.16;
-    fx('lift');
-    if (combo) scatter(p.x, room.floor - 2, 20, '#fff4ac');
-  }
-  jumpBuffer = Math.max(0, jumpBuffer - d);
-  const landed = gravity(p, d, p.vz < 0 && hold ? 885 : 1390);
-  if (landed) {
-    fx('land');
-    scatter(p.x, room.floor, room.id === 4 ? 30 : 9, room.id === 4 ? '#cffaff' : '#ffe5a8');
-    if (!hold) combo = 0;
-  }
-  moveFriends(d);
-  for (const l of room.lights) {
-    const height = 108 * room.size * (p.z ? 1.44 : 1);
-    if (
-      !l.taken &&
-      abs(p.x - l.x * room.width) < (p.z ? 72 : 44) &&
-      l.z > p.z - 20 &&
-      l.z < p.z + height + 24
-    ) {
-      l.taken = true;
-      hud();
-      fx('bell');
-      scatter(l.x * room.width, room.floor - l.z, 33, '#ffe78c');
-    }
-  }
-  if (room.id === 4) {
-    if (arrival < 0) {
-      if (p.x > 490) waiting += d;
-      if (waiting > 4 || (p.x > 490 && landed)) {
-        arrival = 0;
-        fx('bell');
-      }
-    } else arrival += d;
-    if (arrival < 3.6) p.x = Math.min(540, p.x);
-    else if (p.x >= room.width * 0.806 && input > 0 && !p.z) {
-      flight = 0;
-      fx('bell');
-      return;
-    } else p.x = Math.min(p.x, room.width * 0.854);
-  }
-  if (input < 0 && p.x <= 37 && room.id > 0) travel(room.id - 1, -1);
-  if (input > 0 && p.x >= room.width - 37) {
-    if (room.id === 6) pause(true);
-    else travel(room.id + 1, 1);
-  }
-}
-
-// Atlas coordinates end at the feet, with a separate pivot for each stride.
-const kid = [
-  [100, 50, 120, 319, 63],
-  [417, 62, 245, 304, 120],
-  [807, 60, 160, 307, 75],
-  [1121, 0, 274, 309, 122],
-];
-const big = [
-  [88, 381, 143, 397, 76],
-  [392, 390, 293, 385, 142],
-  [788, 390, 182, 385, 92],
-  [1107, 390, 295, 385, 150],
-];
-const guardian = [
-  [25, 10, 687, 481, 377],
-  [763, 9, 728, 482, 404],
-  [8, 510, 705, 500, 400],
-  [766, 506, 676, 455, 387],
-];
-function ellipse(x, y, w, h, color) {
-  g.fillStyle = color;
-  g.beginPath();
-  g.ellipse(x, y, w, h, 0, 0, PI * 2);
-  g.fill();
-}
-function glow(x, y, r, color) {
-  const grad = g.createRadialGradient(x, y, 0, x, y, r);
-  grad.addColorStop(0, color);
-  grad.addColorStop(1, 'transparent');
-  g.fillStyle = grad;
-  g.fillRect(x - r, y - r, 2 * r, 2 * r);
-}
-function drawActor(a) {
-  const child = a === player,
-    giant = a === spirit;
-  const moving = abs(a.v) > 9,
-    air = a.z > 0;
-  const table = child ? kid : giant ? guardian : big;
-  const frame = air ? 3 : moving ? [1, 2, child || giant ? 1 : 3, 2][Math.floor(a.cycle) % 4] : 0;
-  const h =
-    (child ? (air ? 151 : 108) : giant ? 278 : 151) * (giant ? Math.min(room.size, 1.29) : room.size);
-  const [sx, sy, sw, sh, pivot] = table[frame],
-    unit = h / sh;
-  const img = giant ? art.spirit : art.sisters;
-  const y = room.floor - (giant ? 19 : child ? 0 : 10);
-  const bounce = air ? 0 : moving ? abs(sin(a.cycle * PI * 0.5)) * (giant ? 8 : 5) : 0;
-  const breathe = air || moving ? 0 : sin(time * 2.6 + (giant ? 0 : child ? 2 : 4)) * (giant ? 3 : 1.3);
-  const weight = sin((a.land / 0.16) * PI) * (giant ? 13 : 5);
-  const width = h * (giant ? 0.52 : 0.23) * (1 - a.z / 700);
-  ellipse(a.x, y, width, width * 0.125, 'rgba(18,29,32,.24)');
-  ellipse(a.x, y, width * 0.71, width * 0.082, 'rgba(18,26,29,.22)');
-  g.save();
-  g.translate(a.x, y - a.z - bounce);
-  g.scale(a.dir, 1);
-  const draw = () =>
-    g.drawImage(
-      img,
-      sx,
-      sy,
-      sw,
-      sh,
-      -pivot * unit,
-      -h - breathe + weight,
-      sw * unit,
-      h + breathe - weight,
-    );
-  if (room.id === 4) {
-    g.save();
-    g.globalAlpha = 0.21;
-    g.translate(0, 2 * (a.z + bounce));
-    g.scale(1, -0.65);
-    draw();
-    g.restore();
-  }
-  if (giant) glow(10, -h * 0.56, h * 0.85, '#97fff21a');
-  draw();
-  if (room.id === 4 && !giant) {
-    if (!air) umbrella(child, h);
-    else canopyDrops(14, -h + 22);
-  }
-  g.restore();
-}
-// The two paper parasols sway as the party waits by the pier.
-function umbrella(child, h) {
-  const r = child ? 66 : 83;
-  g.save();
-  g.translate(child ? 18 : 24, -h * 0.44);
-  g.rotate(0.1 + 0.045 * sin(time * 3));
-  const y = -h * 0.7 - 10 + sin(time * 4) * 3;
-  g.lineWidth = 3;
-  g.strokeStyle = '#563522';
-  g.beginPath();
-  g.moveTo(0, y - 35);
-  g.lineTo(0, 0);
-  g.bezierCurveTo(0, 10, -12, 8, -10, 1);
-  g.stroke();
-  const colors = child
-    ? ['#fb6856', '#da3535', '#c52d2a', '#e64b37']
-    : ['#79bbb4', '#32867e', '#327874', '#529d97'];
-  ellipse(0, y + 2, r, 9, child ? '#892027' : '#134e57');
-  for (let i = 0; i < 4; i++) {
-    const l = (i - 2) * r * 0.5,
-      u = l + r * 0.5;
-    g.beginPath();
-    g.moveTo(0, y - r * 0.52);
-    g.quadraticCurveTo(l * 0.83, y - r * 0.46, l, y + 4);
-    g.quadraticCurveTo((l + u) / 2, y - 4, u, y + 4);
-    g.quadraticCurveTo(u * 0.83, y - r * 0.46, 0, y - r * 0.52);
-    g.fillStyle = colors[i];
-    g.strokeStyle = '#48222b';
-    g.lineWidth = 1.15;
-    g.fill();
-    g.stroke();
-  }
-  ellipse(0, y - r * 0.52, 2.4, 4, '#edb966');
-  canopyDrops(0, y - 14);
-  g.restore();
-}
-function canopyDrops(x, y) {
-  for (let i = 0; i < 15; i++) {
-    const phase = (time * 3.2 + i * 0.475) % 1,
-      dir = i % 2 ? 1 : -1;
-    const dx = ((i * 41) % 55) + 14 * phase;
-    const dy = dx * dx * 0.006 + 24 * phase * phase - 21 * phase - 12;
-    ellipse(x + dir * dx, y + dy, 1.2, 1.8, '#c8faffbf');
-  }
-}
-function goldMoth(l, i) {
-  if (l.taken) return;
-  const x = l.x * room.width + sin(time * 1.7 + i * 5) * 11,
-    y = room.floor - l.z + cos(time * 2.5 + i) * 10;
-  glow(x, y, 51, '#ffbc0ad9');
-  glow(x, y, 26, '#fff2a8');
-  g.save();
-  g.translate(x, y);
-  g.rotate(sin(time * 2 + i) * 0.32);
-  g.scale(0.32 + 0.68 * abs(cos(time * 8 + i)), 1);
-  g.fillStyle = '#fffad2';
-  g.strokeStyle = '#e98e1a';
-  g.lineWidth = 1.8;
-  for (let j = 0; j < 2; j++) {
-    g.beginPath();
-    g.moveTo(0, 0);
-    g.bezierCurveTo(6, -13, 23, -18, 20, -9);
-    g.quadraticCurveTo(18, 1, 9, 2);
-    g.bezierCurveTo(19, 11, 2, 16, 0, 3);
-    g.fill();
-    g.stroke();
-    g.scale(-1, 1);
-  }
-  g.restore();
-}
-function drawBus() {
-  if (arrival < 0) return;
-  const land = smooth(arrival / 3.6),
-    fly = smooth((flight - 0.42) / 2.35);
-  const x = room.width * 0.665 - 1840 * (1 - land) + 1100 * fly;
-  const y = room.floor - 9 - 350 * (1 - land) - 740 * fly + sin(time * 2.3) * 5;
-  glow(x, y - 136, 500, '#ffb24d55');
-  ellipse(x, room.floor - 8, 322, 21, '#07233f55');
-  g.drawImage(art.moth, x - 480, y - 640, 960, 640);
-  glow(x + 342, y - 166, 75, '#ffcd6680');
-  glow(x - 60, y - 123, 217, '#ffb82342');
-}
-
-function rainScene() {
-  g.strokeStyle = '#bcdeff61';
-  g.lineWidth = 1.2;
-  g.beginPath();
-  for (let i = 0; i < 620; i++) {
-    const y = (i * 257 + time * (560 + (i % 7) * 63)) % 815;
-    const x = (i * 719.41 - y * 0.13 + 1900) % 1900;
-    if (x < 653 && y > 275 && y < 585) continue;
-    if (
-      player.z > 0 &&
-      abs(x - player.x) < 53 &&
-      y > room.floor - player.z - 121 &&
-      y < room.floor - player.z
-    )
-      continue;
-    g.moveTo(x, y);
-    g.lineTo(x - 2, y + 8 + (i % 14));
-  }
-  g.stroke();
-  for (let i = 0; i < 100; i++) {
-    const t = (time * 1.8 + i * 1.274) % 1;
-    g.globalAlpha = (1 - t) * 0.88;
-    g.beginPath();
-    g.ellipse((i * 87) % 1876, 635 + ((i * 43) % 160), t * 16, t * 4, 0, 0, PI * 2);
-    g.stroke();
-  }
-  g.globalAlpha = 1;
-  for (const x of [252, 601]) glow(x, 338, 116 + sin(time * 4) * 4, '#ffa12e55');
-}
-function weather() {
-  const id = room.id;
-  if (id === 4) return rainScene();
-  if (id === 5) {
-    // A stream of passing lights behind the seats and below the handles.
-    g.save();
-    g.beginPath();
-    for (const [x, w] of [
-      [236, 298],
-      [606, 330],
-      [1008, 409],
-      [1498, 334],
-      [1910, 295],
-    ])
-      g.rect(x, 287, w, 130);
-    g.clip();
-    for (let i = 0; i < 105; i++) {
-      const x = 2400 - ((i * 294.7 + time * (114 + (i % 7) * 26)) % 2400);
-      const y = 292 + ((i * 51) % 121);
-      ellipse(x, y, 2 + (i % 5), 1.3, '#ffedbc99');
-    }
-    g.restore();
-  }
-  if (id === 3 || id === 2) {
-    for (let i = 0; i < 60; i++) {
-      const x = (id === 3 ? 1920 : 1430) + ((i * 119) % (id === 3 ? 314 : 715));
-      const y = (id === 3 ? 567 : 503) + ((i * 51) % 81);
-      ellipse(x + sin(time + i) * 8, y, 4 + 3 * sin(i + time * 4), 1, '#effffe88');
-    }
-  }
-  for (let i = 0; i < 84; i++) {
-    const t = time + i * 73.3,
-      near = i % 4 === 0 && id !== 0 && id !== 5;
-    const x =
-      ((i * 217.17 + t * (near ? 70 : 23)) % (room.width + 360)) -
-      80 -
-      sin(t * 0.71) * 22 -
-      (near ? cam * 0.22 : 0);
-    const y = (i * 71.3 + t * (near ? 37 : 10) + sin(t * 1.3) * 10 + 40) % 799;
-    if (near) {
-      g.save();
-      g.translate(x, y);
-      g.rotate(t * 2);
-      ellipse(
-        0,
-        0,
-        6 + (i % 5),
-        1 + 2 * abs(sin(t * 4)),
-        id === 6 ? '#ffd2daec' : i % 3 ? '#adc54edb' : '#f7d87ebf',
-      );
-      g.restore();
-    } else {
-      g.globalAlpha = 0.6 + 0.36 * sin(t * 2);
-      if (id === 3) glow(x, y, 11, '#ffff6599');
-      ellipse(x, y, 1.7, 1.7, '#ffffdb');
-      g.globalAlpha = 1;
-    }
-  }
-}
-function paint() {
-  layout();
-  g.setTransform(scale, 0, 0, scale, -cam * scale, -topY * scale);
-  const bg = art[room.image];
-  const half = room.slice === null ? bg.height : bg.height / 2;
-  g.drawImage(bg, 0, half * (room.slice || 0), bg.width, half - 1, 0, 0, room.width, 800);
-  if (room.id === 4) drawBus();
-  g.save();
-  if (flight >= 0) g.globalAlpha = 1 - smooth(flight / 0.42);
-  drawActor(spirit);
-  drawActor(sister);
-  drawActor(player);
-  g.restore();
-  weather();
-  if (mode !== 'title' && flight < 0) room.lights.forEach(goldMoth);
-  for (const s of sparks) {
-    g.globalAlpha = 1 - s.t / s.life;
-    ellipse(s.x, s.y, 2, 3, s.color);
-  }
-  g.globalAlpha = 1;
-  if (transition) {
-    g.fillStyle = 'rgba(5,25,32,' + sin((PI * transition.t) / 0.64) + ')';
-    g.fillRect(cam, topY, viewW, viewH);
-  }
-  const label = hint();
-  if ($('hint').textContent !== label) $('hint').textContent = label;
-}
-let last = 0,
-  dt = 0;
-function frame(now) {
-  dt = Math.min(0.085, (now - last) / 1000);
-  last = now;
+canvas.onpointerdown = (e) => {
   if (mode === 'play') {
-    for (let left = dt; left > 0 && mode === 'play'; left -= 1 / 120) tick(Math.min(1 / 120, left));
-  } else if (mode === 'title') time += dt;
-  if (mode === 'play' || mode === 'title') paint();
+    canvas.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  }
+};
+canvas.onpointermove = (e) => {
+  if (e.pointerId !== drag?.id) return;
+  camYaw -= (e.clientX - drag.x) * 0.0066;
+  pitch = clamp(pitch + (e.clientY - drag.y) * 0.004, -0.21, 1.12);
+  drag.x = e.clientX;
+  drag.y = e.clientY;
+};
+canvas.onlostpointercapture = () => (drag = null);
+canvas.onwheel = (e) => {
+  dist = clamp(dist + e.deltaY * 0.003, 1.72, 7.3);
+};
+canvas.oncontextmenu = (e) => e.preventDefault();
+const stick = $('stick'),
+  jumpButton = document.querySelector('[data-action="jump"]');
+stick.onpointerdown = (e) => {
+  stickId = e.pointerId;
+  stick.setPointerCapture(stickId);
+  stick.onpointermove(e);
+};
+stick.onpointermove = (e) => {
+  if (stickId !== e.pointerId) return;
+  const r = stick.getBoundingClientRect(),
+    x = e.clientX - r.x - r.width / 2,
+    z = e.clientY - r.y - r.height / 2,
+    len = max(31, hypot(x, z));
+  stickX = x / len;
+  stickY = z / len;
+  stick.firstElementChild.style.transform = 'translate(' + stickX * 31 + 'px,' + stickY * 31 + 'px)';
+};
+stick.onlostpointercapture = () => {
+  stickId = null;
+  stickX = stickY = 0;
+  stick.firstElementChild.style.transform = '';
+};
+jumpButton.onpointerdown = (e) => {
+  jumpButton.setPointerCapture(e.pointerId);
+  held = true;
+  press = 0.2;
+};
+jumpButton.onlostpointercapture = () => (held = false);
+let last = 0,
+  slow = 0;
+function frame(now) {
+  const d = min(0.12, max(0, (now - last) * 0.001));
+  last = now;
+  if (mode !== 'paused') {
+    time += d;
+    if (mode === 'play') {
+      if (d > 0.038) slow++;
+      else slow = max(0, slow - 1);
+      if (slow > 35 && quality > 0.7) {
+        quality *= 0.83;
+        slow = 0;
+        resize();
+      }
+      for (let t = d; t > 0; t -= 1 / 90) tick(min(t, 1 / 90));
+    }
+    paint(d);
+  }
   requestAnimationFrame(frame);
 }
-async function load() {
-  await Promise.all(
-    ['home', 'sisters', 'spirit', 'stop', 'moth', 'path', 'rooms', 'cloud'].map(async (name) => {
-      const img = (art[name] = new Image());
-      img.src = 'art/' + name + '.webp';
-      await img.decode();
-    }),
-  );
+async function init() {
+  renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  await loadArt();
+  light();
+  landscape();
+  bus = makeBus();
+  player = character(sisterModel(false), 0, 10, PI);
+  friend = character(sisterModel(true), -1.54, 8.22, 0.32);
+  bear = character(moonSpirit(), 2.45, 5.55, -0.45);
+  populate();
   resize();
-  enter(1);
+  paint(0.016);
   addEventListener('resize', () => {
     resize();
-    paint();
+    paint(0.016);
   });
-  ready = true;
   $('start').disabled = false;
   $('start').firstElementChild.textContent = 'Begin walk';
+  window.done = true;
   requestAnimationFrame(frame);
 }
-load().catch((e) => {
+init().catch((e) => {
   console.error(e);
-  $('start').textContent = 'Unable to load artwork. Refresh to retry.';
+  $('start').textContent = 'Use a browser with WebGL 2 enabled';
 });

@@ -324,3 +324,57 @@ p {
   inset: -35% -23%;
   background: radial-gradient(ellipse, #0a414c94 0%, #15495345 39%, transparent 68%);
 }
+main {
+  width: 100vw;
+}
+#stick {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: #1c3b3c56;
+  border: 1px solid #fffc;
+}
+#stick div {
+  width: 40px;
+  height: 40px;
+  border-radius: 100%;
+  background: #fff7deb8;
+  box-shadow: 0 1px 10px #2c4c4c66;
+}
+#touch {
+  align-items: center;
+}
+#lights {
+  align-items: center;
+  gap: 9px;
+  font: 600 15px system-ui;
+  color: #fff5d3;
+}
+#lights svg {
+  color: #ffdc7b;
+}
+#place {
+  pointer-events: none;
+}
+#place:before {
+  background: radial-gradient(ellipse at 25% 25%, #002225af, transparent 70%);
+}
+#hint {
+  bottom: 2%;
+}
+#help {
+  max-width: 90vw;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #hint {
+    bottom: auto;
+    top: 17%;
+    max-width: 85vw;
+  }
+  #touch {
+    bottom: 5%;
+  }
+}

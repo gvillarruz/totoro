@@ -1,35 +1,46 @@
-# Summer on the Wind
+# Summer on the Wind · 3D
 
-A short, illustrated side-scrolling walk through a Japanese summer. Play as the younger sister in yellow and follow your big sister and a moon-marked forest spirit to a flying moth bus.
+A third-person exploration game for a WebGL 2 browser. Open **index.html** in the extracted repository. The game runs offline with no server or installation. Select **Begin walk** to start the original score.
 
-![The path outside Sunflower Cottage](art/home.webp)
-
-## Play
-
-Download and extract the repository, then open `index.html` in a modern browser. The artwork and original instrumental score are bundled locally. No server, account or network connection is required. Select **Begin walk** to start the music. Landscape mode shows more of the scenery on a phone.
-
-| Action | Keyboard | Touch |
+| Action | Desktop | Touch |
 | --- | --- | --- |
-| Walk | A / D or ← / → | Left or right button |
-| Jump | Tap Space, W or ↑ | Tap the umbrella |
-| Bounce higher | Hold jump through successive landings | Hold the umbrella |
-| Pause | Escape | Pause button |
-| Mute | Speaker button | Speaker button |
+| Walk in any direction | WASD or arrows | Left stick |
+| Orbit the camera | Drag | Swipe the scene |
+| Zoom | Scroll | — |
+| Jump | Space | Umbrella button |
+| Bounce higher | Hold Space | Hold the umbrella button |
+| Pause or return home | Escape, then choose an option | Pause button |
 
-Walk left from the opening scene to explore the cottage. Go right through the rice fields and Cedar Falls to Lantern Lake. Jump and land near the bus stop or wait there for a few seconds. Walk right to the boarding steps, then explore the passenger cabin on the way to the Sky Garden.
+The cottage on the left has an open doorway and a furnished tatami room. Follow the path northeast from the cottage to Lantern Lake. Jump in the rain or wait at the stop, then walk through the centre doorway of the moth bus. Walk back into the cabin to return from the Sky Garden.
 
-Each of the seven scenes has three golden moths. Collecting them is optional. Backtrack to look for missed ones, or use the pause menu to return to the cottage. The collection lasts until you reload the page.
+Follow the river upstream from the red bridge to Cedar Falls. Cross the bridge to find the shrine. You can leave the paths and wander the valley. The outer hills and the edge of the Sky Garden bound the playable area. The outlying houses and observatory are exterior landmarks. Collecting the 21 golden moths is optional. The collection persists until reload.
 
-## Development
+## Project files
 
-The Canvas 2D renderer uses illustrated WebP backgrounds and sprite atlases. The characters and scenery are original AI-generated artwork. The 112-second original score loops under Web Audio rain, splashes, steps and bells. Gameplay runs at a fixed maximum physics step of 1/120 second.
+- `world.js` builds the terrain, vegetation, lighting, water and buildings.
+- `cast.js` defines the original characters, cel shading, joint poses and facial animation.
+- `transit.js` handles the moth bus and the flight to and from the garden.
+- `game.js` handles walking, collisions, the camera, weather, sound and input.
+- `art/` contains embedded WebP texture atlases for file-based WebGL. The foliage uses angled texture planes on 3D trees and bushes. The painted sky surrounds the 3D terrain.
+- `vendor/` contains a bundled subset of Three.js r170 and its MIT license.
 
-Run `node export.cjs` to produce a single offline HTML file. To run the Chromium smoke tests from the project root, use Node.js with Playwright and Chromium installed.
+The texture art and original 112-second instrumental score were generated for this project. The character meshes are built in code.
+
+## Export and verify
+
+Create a standalone HTML file with Node.js. The export has no runtime network dependencies.
+
+```sh
+node export.cjs
+```
+
+For the browser checks, install Playwright in the working directory and use its Chromium or point CHROME_BIN at your own executable.
 
 ```sh
 npm install --no-save --package-lock=false playwright
 npx playwright install chromium
 node tests/walk.cjs
+node tests/walk.cjs Summer-on-the-Wind-3D.html
 ```
 
-Set `CHROME_BIN` to use an existing Chromium executable. The test accepts a path to the exported HTML as its first argument.
+The tests step movement and physics deterministically between rendered frames. They cover walking into the cottage, wall collision, camera orbit, bounce progression, a round trip on the moth bus, the bridge, pickup clearance, pause, audio and touch jumping.

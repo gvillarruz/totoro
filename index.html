@@ -2,10 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta
-      name="viewport"
-      content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"
-    />
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover" />
     <title>Summer on the Wind</title>
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -16,18 +13,13 @@
           fill="currentColor"
           d="M23 14Q17 5 1 3Q3 19 16 19Q8 20 11 29Q20 29 23 20Q24 31 25 20Q28 29 37 29Q40 20 32 19Q45 19 47 3Q31 5 25 14Z"
         />
-        <path
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.6"
-          d="M24 17Q24 6 18 3M24 17Q24 6 30 3"
-        />
+        <path fill="none" stroke="currentColor" stroke-width="1.6" d="M24 17Q24 6 18 3M24 17Q24 6 30 3" />
       </symbol>
       <symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7" /></symbol>
     </svg>
     <main id="stage">
       <canvas
-        aria-label="Summer on the Wind. Follow your sister and the bear to the right. Walk with A and D or the arrow keys. Tap Space to jump or hold to bounce."
+        aria-label="Summer on the Wind. Walk in any direction with WASD. Drag to orbit. Tap or hold Space to bounce."
       ></canvas>
       <section id="title">
         <div class="crest">
@@ -49,12 +41,7 @@
       </div>
       <div id="hint" role="status"></div>
       <div id="touch" hidden>
-        <button data-action="left" aria-label="Walk left">
-          <svg style="transform: rotate(180deg)"><use href="#arrow" /></svg>
-        </button>
-        <button data-action="right" aria-label="Walk right">
-          <svg><use href="#arrow" /></svg>
-        </button>
+        <div id="stick" role="group" aria-label="Walk"><div></div></div>
         <button data-action="jump" aria-label="Jump or hold to bounce">
           <svg viewBox="0 0 32 32">
             <path d="M3 16C4 0 28 0 29 16Q24 12 20 16Q16 12 12 16Q8 12 3 16ZM16 15v10q-1 6-6 1M16 5V3" />
@@ -66,7 +53,8 @@
         <h2 id="heading">Taking a break</h2>
         <p id="summary"></p>
         <p id="help">
-          Walk with ← → or A D<br />Tap Space to jump<br />Hold Space for higher umbrella bounces
+          Walk with WASD or arrows · Drag to look around<br />Tap Space to jump or hold for umbrella
+          bounces<br />Follow the path northeast to the moth bus
         </p>
         <button class="primary" id="resume">Resume</button>
         <button id="reset">Back to the cottage</button>
@@ -79,6 +67,14 @@
       </button>
     </main>
     <audio id="score" src="summer.mp3" loop preload="auto"></audio>
+    <script src="vendor/three.min.js"></script>
+    <script src="art/sky.js"></script>
+    <script src="art/botanical.js"></script>
+    <script src="art/detail.js"></script>
+    <script src="art/materials.js"></script>
+    <script src="world.js"></script>
+    <script src="cast.js"></script>
+    <script src="transit.js"></script>
     <script src="game.js"></script>
   </body>
 </html>
